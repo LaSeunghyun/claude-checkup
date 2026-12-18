@@ -1,5 +1,9 @@
 # Claude 설정 점검 (claude-checkup)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/LaSeunghyun/claude-checkup)](https://github.com/LaSeunghyun/claude-checkup/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-lightgrey.svg)](#%EC%8B%A4%ED%96%89)
+
 Claude Code에 쌓아 둔 설정(CLAUDE.md, 메모리, 작업 설명서, 에이전트, 자동 실행 규칙, 플러그인)이 실제로 어떻게 쓰이는지 점검하고, 미리 보기를 거쳐 고쳐 주는 앱이에요.
 
 ## 하는 일
@@ -81,3 +85,7 @@ bun run dev:ui
 ```
 
 설계는 `docs/design.md`에 있어요.
+
+## 라이선스
+
+MIT — 자세한 내용은 [LICENSE](LICENSE)를 보세요.
