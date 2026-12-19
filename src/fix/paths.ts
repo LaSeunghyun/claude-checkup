@@ -18,7 +18,7 @@ export function relOf(home: string, abs: string): string | null {
   const rel = a.slice(root.length + 1).split(sep).join("/");
   const parts = rel.split("/");
   if (!rel || parts.includes("..") || parts.includes("")) return null;
-  if (norm(parts[0]) === "plugins") return null;
+  if (parts[0].toLowerCase() === "plugins") return null;
   return rel;
 }
 
