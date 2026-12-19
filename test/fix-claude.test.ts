@@ -20,6 +20,24 @@ const put = (rel: string, body: string) => {
 const SECRET = "sk-abcdefghijklmnop1234";
 let cfg: string;
 const leftovers = () => (existsSync(tmpDir(home)) ? readdirSync(tmpDir(home)) : []);
+// 프로세스가 살아 있는지 본다. Linux에서는 죽어도 부모가 거두기 전까지 좀비(Z)로 남아 kill(pid, 0)이 성공하므로 /proc 상태를 먼저 본다
+const isAlive = (pid: number): boolean => {
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const state = stat.slice(stat.lastIndexOf(")") + 2).trim()[0];
+      if (state === "Z" || state === "X") return false;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fixc-"));
@@ -208,13 +226,7 @@ describe("planWithClaude", () => {
     expect(Date.now() - t0).toBeLessThan(8000);
     const pid = Number(readFileSync(pidFile, "utf8"));
     await new Promise((r) => setTimeout(r, 500));
-    let alive = true;
-    try {
-      process.kill(pid, 0);
-    } catch {
-      alive = false;
-    }
-    expect(alive).toBe(false);
+    expect(isAlive(pid)).toBe(false);
   });
 
   test("표준 입력을 안 읽고 출력만 쏟는 자식에 큰 요청문을 써도 시간 제한 안에 돌아온다", async () => {
@@ -224,13 +236,7 @@ describe("planWithClaude", () => {
     await expect(run({ timeoutMs: 1500, prompt: "가".repeat(200000) })).rejects.toThrow(/시간/);
     expect(Date.now() - t0).toBeLessThan(8000);
     await new Promise((r) => setTimeout(r, 500));
-    let alive = true;
-    try {
-      process.kill(Number(readFileSync(pidFile, "utf8")), 0);
-    } catch {
-      alive = false;
-    }
-    expect(alive).toBe(false);
+    expect(isAlive(Number(readFileSync(pidFile, "utf8")))).toBe(false);
     expect(leftovers()).toEqual([]);
   }, 20000);
 

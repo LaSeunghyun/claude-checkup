@@ -76,7 +76,7 @@ describe("가상 덮어쓰기 (fsutil)", () => {
       const names = listDir(g).map((d) => d.name);
       expect(names).toContain("Foo-Bar.md");
       expect(names).toContain("New-Dir");
-      expect(listDir(join(g, "new-dir")).map((d) => d.name)).toEqual(["Inner-File.md"]);
+      expect(listDir(join(g, process.platform === "win32" ? "new-dir" : "New-Dir")).map((d) => d.name)).toEqual(["Inner-File.md"]);
       expect(names.filter((n) => n.toLowerCase() === "foo-bar.md")).toHaveLength(1);
     });
     // 이름 표 없이 키만 주면 키의 이름을 쓴다 (Windows 면 소문자)
