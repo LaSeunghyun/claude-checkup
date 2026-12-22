@@ -9,7 +9,7 @@ import { todoFor } from "./todo";
 import { claudeRelKey, redactSecrets, slash, withOverlay, type Overlay } from "./fsutil";
 import { buildInventory, type Entry, type Inventory } from "./inventory";
 import { buildLinks } from "./links";
-import { aggregate, hookKey, loadTranscripts, windowDays, type Acc, type UsageIndex } from "./transcripts";
+import { aggregate, hookKey, loadTranscripts, windowDays, type Acc, type HookAcc, type UsageIndex } from "./transcripts";
 
 export type { Progress };
 
@@ -37,6 +37,25 @@ function addUsage(item: Item, acc: Acc, via?: "user" | "model") {
     u.via ??= {};
     u.via[via] = (u.via[via] ?? 0) + c30;
   }
+}
+
+// 플러그인 훅 명령의 ${CLAUDE_PLUGIN_ROOT} 는 대화 기록에 설치 경로로 펼쳐져 남을 수도, 설정 문자열 그대로 남을 수도 있다
+const PLUGIN_ROOT_RE = /\$\{?CLAUDE_PLUGIN_ROOT\}?/gi;
+const HAS_PLUGIN_ROOT = /\$\{?CLAUDE_PLUGIN_ROOT\}?/i;
+
+// 기록에 남은 훅 실행을 찾는다. 플러그인 훅이면 설치 경로로 펼친 명령도 함께 본다
+function hookAccOf(e: Entry, inv: Inventory, ux: UsageIndex): HookAcc | undefined {
+  const h = e.item.hook!;
+  const cmd = e.rawCmd!;
+  const direct = ux.hooks.get(hookKey(h.event, cmd));
+  if (direct || !HAS_PLUGIN_ROOT.test(cmd)) return direct;
+  const root = e.pluginKey ? inv.plugins.find((p) => p.key === e.pluginKey)?.installPath : null;
+  if (!root) return undefined;
+  for (const r of new Set([root, slash(root)])) {
+    const a = ux.hooks.get(hookKey(h.event, cmd.replace(PLUGIN_ROOT_RE, () => r)));
+    if (a) return a;
+  }
+  return undefined;
 }
 
 function applyUsage(inv: Inventory, ux: UsageIndex) {
@@ -118,7 +137,7 @@ function applyUsage(inv: Inventory, ux: UsageIndex) {
   for (const e of entries) {
     const h = e.item.hook;
     if (!h || !e.rawCmd) continue;
-    const a = ux.hooks.get(hookKey(h.event, e.rawCmd));
+    const a = hookAccOf(e, inv, ux);
     if (!a) continue;
     h.runs30 = a.runs30;
     h.avgMs = a.runs30 ? Math.round(a.sumMs30 / a.runs30) : 0;
