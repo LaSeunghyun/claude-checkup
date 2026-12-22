@@ -668,6 +668,44 @@ describe("진단 분류와 고치는 방법 (design.md 7절, 8-2절)", () => {
       rmSync(d, { recursive: true, force: true });
     }
   });
+
+  test("플러그인 훅의 ${CLAUDE_PLUGIN_ROOT} 는 대화 기록에 설치 경로로 펼쳐져 남아도 같은 훅으로 센다", async () => {
+    const d = mkdtempSync(join(tmpdir(), "cc-plugin-root-"));
+    try {
+      const pdir = join(d, ".claude", "plugins", "cache", "mkt", "pp", "1.0.0");
+      const failCmd = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/fail.mjs"';
+      const slowCmd = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/slow.mjs"';
+      // 대화 기록에 남는 command: fail 은 설치 경로가 펼쳐진 꼴(윈도우 역슬래시 포함), slow 는 설정 문자열 그대로
+      const failExpanded = `node "${join(pdir, "hooks", "fail.mjs").replace(/\//g, "\\")}"`;
+      const at = (k: number) => new Date(fx.now.getTime() - 60_000 * (k + 1)).toISOString();
+      const home = buildHomeFrom(d, {
+        ".claude/settings.json": JSON.stringify({ enabledPlugins: { "pp@mkt": true } }),
+        ".claude/plugins/installed_plugins.json": JSON.stringify({ version: 2, plugins: { "pp@mkt": [{ scope: "user", installPath: pdir, version: "1.0.0" }] } }),
+        ".claude/plugins/cache/mkt/pp/1.0.0/.claude-plugin/plugin.json": JSON.stringify({ name: "pp" }),
+        ".claude/plugins/cache/mkt/pp/1.0.0/hooks/hooks.json": JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: failCmd }, { type: "command", command: slowCmd }] }] } }),
+        ".claude/projects/C--mini/s.jsonl": [
+          hookLine(at(0), "Stop", failExpanded, 10, 1, "hook_non_blocking_error"),
+          hookLine(at(1), "Stop", failExpanded, 10, 1, "hook_non_blocking_error"),
+          hookLine(at(2), "Stop", failExpanded, 10, 1, "hook_non_blocking_error"),
+          hookLine(at(3), "Stop", slowCmd, 4000),
+        ].join("\n") + "\n",
+      });
+      const s = await scan(home, { now: fx.now, cache: false });
+      const fail = s.items.find((i) => i.id === "hook:plugin:pp:stop · fail.mjs")!;
+      const slow = s.items.find((i) => i.id === "hook:plugin:pp:stop · slow.mjs")!;
+      expect(fail.hook).toMatchObject({ runs30: 3, failures30: 3 });
+      expect(fail.usage.count30).toBe(3);
+      expect(slow.hook).toMatchObject({ runs30: 1, avgMs: 4000 }); // 기록이 설정 문자열 그대로여도 맞는다
+      const f = s.findings.filter((x) => x.rule === "failing-hook");
+      const sl = s.findings.filter((x) => x.rule === "slow-hook");
+      expect(f).toHaveLength(1);
+      expect(f[0]).toMatchObject({ items: [fail.id], severity: "high", fixKind: "mechanical" });
+      expect(sl).toHaveLength(1);
+      expect(sl[0]).toMatchObject({ items: [slow.id], severity: "medium", fixKind: "mechanical" });
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("진단 결과 형식", () => {
