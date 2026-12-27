@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { scan } from "../src/scan";
@@ -366,6 +366,57 @@ describe("사용량", () => {
     expect(snap.stats.toolCalls30).toEqual({ read: 6, bash: 1, mcp: 3, other: 12 });
     expect(snap.stats.transcriptsScanned).toBe(4);
     expect(snap.window.days).toBe(30);
+  });
+});
+
+describe("요청 수: compact 요약과 ! 셸 입력은 세지 않는다", () => {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  const at = (k: number) => new Date(now.getTime() - k * 1000).toISOString();
+  const rec = (k: number, content: unknown, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ type: "user", uuid: `p-${k}`, timestamp: at(k), message: { role: "user", content }, ...extra });
+  const rows = [
+    rec(1, "진짜 요청"), // 세는 요청
+    rec(2, "! 없이 bash 정리 방법 알려 줘"), // 기호·단어가 들어가도 일반 요청은 센다
+    rec(3, "This session is being continued from a previous conversation that ran out of context.", { isCompactSummary: true, isVisibleInTranscriptOnly: true }), // 표시가 있는 압축 요약
+    rec(4, "This session is being continued from a previous conversation that ran out of context. (표시 없는 예전 기록)"), // 문장만 있는 압축 요약
+    rec(5, "<bash-input>git status</bash-input>"), // ! 셸 입력
+    rec(6, "<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>"), // ! 셸 출력
+    rec(7, "<local-command-stdout>완료</local-command-stdout>"), // 이미 건너뛰던 대조군
+    rec(8, "메타 메시지", { isMeta: true }), // 이미 건너뛰던 대조군
+  ];
+  const transcript = { ".claude/projects/C--fx-sessions/s.jsonl": rows.join("\n") + "\n" };
+
+  test("compact 요약(표시·문장)과 <bash-input>/<bash-stdout> 는 요청이 아니다", async () => {
+    const d = mkdtempSync(join(tmpdir(), "cc-prompts-"));
+    try {
+      const s = await scan(buildHomeFrom(d, transcript), { now, cache: false });
+      expect(s.stats.prompts30).toBe(2);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test("예전 캐시(v4)에 남은 잘못 센 요청 수는 다시 계산한다", async () => {
+    const d = mkdtempSync(join(tmpdir(), "cc-prompts-cache-"));
+    try {
+      const home = buildHomeFrom(d, transcript);
+      await scan(home, { now });
+      const cacheFile = join(home, ".claude-checkup", "cache.json");
+      const c = JSON.parse(readFileSync(cacheFile, "utf8"));
+      c.v = 4; // 예전 버전 캐시로 되돌리고, 그때처럼 잘못 센 요청을 심는다
+      (Object.values(c.files)[0] as { a: { ev: [string, string, string][] } }).a.ev.push(
+        ["P|prompt", at(9), "stale-1"],
+        ["P|prompt", at(10), "stale-2"],
+        ["P|prompt", at(11), "stale-3"],
+      );
+      writeFileSync(cacheFile, JSON.stringify(c));
+      const s = await scan(home, { now });
+      expect(s.stats.prompts30).toBe(2);
+      expect(JSON.parse(readFileSync(cacheFile, "utf8")).v).toBe(5);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 });
 
