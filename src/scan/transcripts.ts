@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { listDir, isSecretName, readJson, slash, claudeRelKey } from "./fsutil";
 import { estimateTokens } from "./text";
 
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 
 // 재개된 대화는 이전 기록을 새 파일에 복사해 오므로, 같은 사건이 여러 파일에 있을 수 있다.
 // 그래서 사건마다 id(tool_use id 또는 줄 uuid)를 남겨 두고 합칠 때 중복을 거른다.
@@ -75,7 +75,9 @@ function toolClass(a: FileAgg, cls: string, day: string, id: string) {
   ((a.x[cls] ??= {})[day] ??= []).push(id);
 }
 
-const PROMPT_SKIP = ["[Request interrupted", "<local-command-", "<task-notification", "<system-reminder"];
+const PROMPT_SKIP = ["[Request interrupted", "<local-command-", "<task-notification", "<system-reminder", "<bash-input>", "<bash-stdout>", "<bash-stderr>"];
+// 압축 요약은 type=user 로 기록된다. 최근 기록은 isCompactSummary 로 표시하지만, 표시 없는 예전 기록은 이 문장으로 시작한다
+const COMPACT_SUMMARY_PREFIX = "This session is being continued from a previous conversation";
 
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
@@ -126,7 +128,7 @@ function handleAssistant(o: Obj, a: FileAgg, day: string, ts: string) {
 }
 
 function handleUser(o: Obj, a: FileAgg, ts: string, sub: boolean) {
-  if (o.isMeta === true) return;
+  if (o.isMeta === true || o.isCompactSummary === true) return;
   const content = o.message?.content;
   if (Array.isArray(content) && content.some((c: Obj) => c?.type === "tool_result")) return;
   const text = textOf(content);
@@ -136,7 +138,7 @@ function handleUser(o: Obj, a: FileAgg, ts: string, sub: boolean) {
   if (cm) event(a, "U|" + cm[1].replace(/^\//, ""), ts, id);
   if (sub || o.isSidechain === true) return;
   if (!head && !(Array.isArray(content) && content.length)) return;
-  if (PROMPT_SKIP.some((p) => head.startsWith(p))) return;
+  if (PROMPT_SKIP.some((p) => head.startsWith(p)) || head.startsWith(COMPACT_SUMMARY_PREFIX)) return;
   event(a, "P|prompt", ts, id);
 }
 
