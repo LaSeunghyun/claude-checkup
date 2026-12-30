@@ -298,6 +298,71 @@ describe("목록 만들기", () => {
   });
 });
 
+describe("연결된 서비스: 프로젝트 루트 .mcp.json (project 범위)", () => {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  const at = (k: number) => new Date(now.getTime() - k * 1000).toISOString();
+
+  async function scanMini(then: (s: Snapshot) => void | Promise<void>): Promise<void> {
+    const d = mkdtempSync(join(tmpdir(), "cc-mcpjson-"));
+    try {
+      const home = resolve(d);
+      const proj = join(home, "work", "app");
+      const call = JSON.stringify({
+        type: "assistant",
+        uuid: "u-1",
+        timestamp: at(1),
+        message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_mcpjson", name: "mcp__proj-svc__do", input: {} }] },
+      });
+      const h = buildHomeFrom(d, {
+        ".claude.json": JSON.stringify({ projects: { [proj]: { mcpServers: { "local-svc": { command: "node" } } } } }),
+        "work/app/CLAUDE.md": "# app\n",
+        "work/app/.mcp.json": JSON.stringify({
+          mcpServers: {
+            "proj-svc": { type: "http", url: "https://example.invalid/mcp", headers: { Authorization: "Bearer sk-FAKESECRETHEADERVALUE123456" } },
+            "local-svc": { command: "npx", args: ["--token", "ghp_FAKESECRETARGVALUE1234567"], env: { API_TOKEN: "ghp_FAKESECRETENVVALUE123456" } }, // 같은 프로젝트의 local 범위가 있으니 새 항목을 만들지 않는다
+          },
+        }),
+        "work/other/.mcp.json": JSON.stringify({ mcpServers: { "other-svc": { command: "node" } } }), // .claude.json 의 projects 에 없는 폴더
+        ".claude/projects/-app/s.jsonl": call + "\n",
+      });
+      await then(await scan(h, { now, cache: false }));
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+
+  test("프로젝트 루트 .mcp.json 의 서버를 project 출처로 읽고, local 범위와 같은 이름은 한 번만 둔다", async () => {
+    await scanMini((s) => {
+      const mcp = s.items.filter((i) => i.kind === "mcp");
+      expect(mcp.map((i) => `${i.source.type}:${i.name}`).sort()).toEqual(["project:local-svc", "project:proj-svc"]);
+      const svc = mcp.find((i) => i.name === "proj-svc")!;
+      expect(svc.id).toBe("mcp:project:app:proj-svc");
+      expect(svc.source).toEqual({ type: "project", project: "app" });
+      expect(svc.path).toBe("~/work/app/.mcp.json");
+      expect(svc.enabled).toBe(true);
+      expect(mcp.find((i) => i.name === "local-svc")!.path).toBe("~/.claude.json");
+      expect(s.items.some((i) => i.name === "other-svc")).toBe(false); // projects 에 없는 폴더는 읽지 않는다
+    });
+  });
+
+  test("이름만 읽고 주소·헤더·인자·환경변수 값은 스냅샷에 없다", async () => {
+    await scanMini((s) => {
+      const json = JSON.stringify(s);
+      for (const bad of ["sk-FAKESECRET", "ghp_FAKESECRET", "example.invalid"]) expect(json).not.toContain(bad);
+      expect(s.items.find((i) => i.id === "mcp:project:app:proj-svc")!.summary).toContain("이름만 확인해요");
+    });
+  });
+
+  test("그 서버를 부른 기록은 프로젝트 항목의 30일 사용으로 붙는다", async () => {
+    await scanMini((s) => {
+      expect(s.items.find((i) => i.id === "mcp:project:app:proj-svc")!.usage.count30).toBe(1);
+      expect(s.items.find((i) => i.id === "mcp:project:app:local-svc")!.usage.count30).toBe(0);
+      expect(s.stats.toolCalls30.mcp).toBe(1);
+    });
+  });
+});
+
 describe("사용량", () => {
   test("스킬: AI가 고른 것과 직접 부른 것을 나눠 센다", () => {
     const g = find("skill:user::good-skill");

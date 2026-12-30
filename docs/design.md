@@ -67,7 +67,7 @@ Claude에게 묻는 것과 다른 점은 세 가지다. 이 셋이 화면에서 
 | 개인 에이전트 | `C/agents/*.md` |
 | 플러그인 | `C/plugins/installed_plugins.json` 의 `installPath`, 켜짐 여부는 `C/settings.json` 의 `enabledPlugins`. 플러그인 안 `skills/*/SKILL.md`, `commands/*.md`, `agents/*.md`, `hooks/hooks.json`, `.mcp.json` |
 | 훅 | `C/settings.json` 의 `hooks`, 플러그인 `hooks/hooks.json` |
-| 연결된 서비스 | `HOME/.claude.json` 의 `mcpServers`(전역)와 `projects.*.mcpServers`, 플러그인 `.mcp.json`. 이름만 읽고 `env`, `headers`, `args`, `url` 값은 읽지 않는다 |
+| 연결된 서비스 | `HOME/.claude.json` 의 `mcpServers`(전역)와 `projects.*.mcpServers`(local), `.claude.json` 의 `projects` 폴더 루트에 있는 `.mcp.json`(project), 플러그인 `.mcp.json`. 이름만 읽고 `env`, `headers`, `args`, `url` 값은 읽지 않는다. 같은 프로젝트에 `.claude.json` 과 `.mcp.json` 이 같은 이름을 두면 local 범위(`.claude.json`) 하나만 남긴다 |
 | 기본 제공 에이전트 | 고정 목록: general-purpose, Explore, Plan, statusline-setup, claude-code-guide |
 | 기록에만 있는 항목 | 최근 30일 기록에 쓰인 작업 설명서·에이전트 이름 중 위 어디에도 파일이 없는 것. 출처 `history`("기록에만 있음"). 기본 내장, 지운 것, 이름이 바뀐 것을 가르지 않는다. `플러그인:이름` 꼴은 만들지 않는다 |
 | 대화 기록 | `C/projects/**/*.jsonl` (하위 `subagents/` 포함) |
