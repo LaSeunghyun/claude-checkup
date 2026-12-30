@@ -502,7 +502,8 @@ export function buildInventory(home: string): Inventory {
 
   // 프로젝트 (.claude.json 의 projects)
   const known = new Map<string, string>();
-  const projects: { dir: string; label: string; mcp: string[] }[] = [];
+  // mcpFile = 프로젝트 루트의 .mcp.json (project 범위 연결된 서비스). 없으면 undefined
+  const projects: { dir: string; label: string; mcp: string[]; mcpFile?: string }[] = [];
   const projs = claudeJson?.projects && typeof claudeJson.projects === "object" ? (claudeJson.projects as Record<string, unknown>) : {};
   const labelCount = new Map<string, number>();
   for (const [k, v] of Object.entries(projs)) {
@@ -521,6 +522,8 @@ export function buildInventory(home: string): Inventory {
       const abs = join(p.dir, f);
       if (isFile(abs)) b.file({ kind: "instruction", source: { type: "project", project: p.label }, name: f, abs, enabled: true });
     }
+    const mcpFile = join(p.dir, ".mcp.json");
+    if (isFile(mcpFile)) p.mcpFile = mcpFile;
   }
 
   // 메모리
@@ -604,6 +607,12 @@ export function buildInventory(home: string): Inventory {
   }
   for (const p of projects) {
     for (const name of p.mcp) addMcp(b, name, { type: "project", project: p.label }, true, cjPath);
+    // 프로젝트 루트의 .mcp.json 은 project 범위 설정이다. 같은 프로젝트의 local 범위(.claude.json)에 같은 이름이 있으면 그것만 남긴다
+    if (!p.mcpFile) continue;
+    const local = new Set(p.mcp);
+    for (const name of readMcpNames(b, p.mcpFile)) {
+      if (!local.has(name)) addMcp(b, name, { type: "project", project: p.label }, true, p.mcpFile);
+    }
   }
 
   // 플러그인과 그 안의 구성
