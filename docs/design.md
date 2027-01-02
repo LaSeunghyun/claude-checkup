@@ -60,7 +60,7 @@ Claude에게 묻는 것과 다른 점은 세 가지다. 이 셋이 화면에서 
 | 대상 | 위치 |
 |---|---|
 | 전역 지시문 | `C/CLAUDE.md` 와 그 안의 `@경로` import |
-| 프로젝트 지시문 | `HOME/.claude.json` 의 `projects` 키 경로 중 실제 있는 폴더의 `CLAUDE.md`, `AGENTS.md` |
+| 프로젝트 지시문 | `HOME/.claude.json` 의 `projects` 키 경로 중 실제 있는 폴더의 `CLAUDE.md` 와 그 안의 `@경로` import, `AGENTS.md` |
 | 메모리 | `C/projects/*/memory/MEMORY.md` 와 같은 폴더 `*.md`, `C/memory/*.md` |
 | 개인 스킬 | `C/skills/*/SKILL.md` |
 | 개인 명령 | `C/commands/*.md` |

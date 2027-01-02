@@ -258,24 +258,30 @@ function addHooks(b: Builder, raw: RawHook[], source: Source, enabled: boolean, 
 
 // ---- 지시문 import ----
 
-function addGlobalInstructions(b: Builder, claudeDir: string) {
-  const root = join(claudeDir, "CLAUDE.md");
+// CLAUDE.md 한 파일과 그 안의 @경로 import 를 항목으로 만든다. 불러온 파일은 nameBase 기준 상대 경로를 이름으로 쓰고
+// 부른 파일과 링크로 이어 둔다. always 는 전역 CLAUDE.md 처럼 늘 실리는 지시문에만 넘긴다
+function addInstructionTree(
+  b: Builder,
+  root: string,
+  source: Source,
+  nameBase: string,
+  always?: (t: string, isRoot: boolean) => { chars: number; tokens: number; what: string },
+) {
   if (!isFile(root)) return;
   const seen = new Set<string>();
-  const source: Source = { type: "user" };
   const visit = (abs: string, depth: number, parent?: Entry) => {
     const key = resolve(abs).toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    const inside = slash(relative(claudeDir, abs));
-    const name = parent ? (inside.startsWith("..") ? basename(abs) : inside) : "CLAUDE.md";
+    const inside = slash(relative(nameBase, abs));
+    const name = parent ? (inside.startsWith("..") ? basename(abs) : inside) : basename(abs);
     const e = b.file({
       kind: "instruction",
       source,
       name,
       abs,
       enabled: true,
-      always: (t) => ({ chars: t.length, tokens: estimateTokens(t), what: parent ? "전역 CLAUDE.md 가 불러오는 파일" : "전역 CLAUDE.md" }),
+      always: always ? (t) => always(t, !parent) : undefined,
     });
     if (parent) {
       parent.item.links.out.push(e.item.id);
@@ -288,6 +294,14 @@ function addGlobalInstructions(b: Builder, claudeDir: string) {
     }
   };
   visit(root, 0);
+}
+
+function addGlobalInstructions(b: Builder, claudeDir: string) {
+  addInstructionTree(b, join(claudeDir, "CLAUDE.md"), { type: "user" }, claudeDir, (t, isRoot) => ({
+    chars: t.length,
+    tokens: estimateTokens(t),
+    what: isRoot ? "전역 CLAUDE.md" : "전역 CLAUDE.md 가 불러오는 파일",
+  }));
 }
 
 // ---- 플러그인 ----
@@ -518,10 +532,13 @@ export function buildInventory(home: string): Inventory {
   }
   for (const p of projects) {
     if (!isDir(p.dir)) continue;
-    for (const f of ["CLAUDE.md", "AGENTS.md"]) {
-      const abs = join(p.dir, f);
-      if (isFile(abs)) b.file({ kind: "instruction", source: { type: "project", project: p.label }, name: f, abs, enabled: true });
-    }
+    const source: Source = { type: "project", project: p.label };
+    // 프로젝트 CLAUDE.md 도 전역처럼 @경로 import 를 편다 (Claude Code 는 CLAUDE.md 의 import 를 펼쳐서 읽는다).
+    // 컨텍스트 추정은 전역 CLAUDE.md 만 세므로 여기서는 늘 실리는 양(always)을 붙이지 않는다
+    addInstructionTree(b, join(p.dir, "CLAUDE.md"), source, p.dir);
+    // AGENTS.md 는 Claude Code 의 @import 대상이 아니라 파일 하나만 읽는다
+    const agents = join(p.dir, "AGENTS.md");
+    if (isFile(agents)) b.file({ kind: "instruction", source, name: "AGENTS.md", abs: agents, enabled: true });
     const mcpFile = join(p.dir, ".mcp.json");
     if (isFile(mcpFile)) p.mcpFile = mcpFile;
   }
