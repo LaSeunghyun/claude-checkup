@@ -363,6 +363,78 @@ describe("연결된 서비스: 프로젝트 루트 .mcp.json (project 범위)", 
   });
 });
 
+describe("지시문: 프로젝트 CLAUDE.md 의 @경로 import", () => {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  const shared = "- 같은 규칙이 전역과 프로젝트 두 곳에 적혀 있는 긴 문장이에요 12345";
+
+  async function scanMini(then: (s: Snapshot) => void | Promise<void>): Promise<void> {
+    const d = mkdtempSync(join(tmpdir(), "cc-projimport-"));
+    try {
+      const home = resolve(d);
+      const proj = join(home, "work", "app");
+      const h = buildHomeFrom(d, {
+        ".claude.json": JSON.stringify({ projects: { [proj]: {} } }),
+        ".claude/CLAUDE.md": `# 전역\n${shared}\n@rules/style.md\n`,
+        ".claude/rules/style.md": "# 전역 규칙\n늘 짧게 답한다.\n",
+        "work/app/CLAUDE.md": `# app\n${shared}\n@docs/standards.md\n@../shared/team.md\n@docs/missing.md\n`,
+        "work/app/AGENTS.md": "# agents\n@agents-doc.md\n",
+        "work/app/agents-doc.md": "# AGENTS.md 가 부르는 문서\n",
+        "work/app/docs/standards.md": "# standards\n키: ghp_FAKEPROJECTDOCSECRET1234\n@nested/extra.md\n",
+        "work/app/docs/nested/extra.md": "# extra\n깊이 2 문서\n",
+        "work/shared/team.md": "# team\n팀 공통 문서\n",
+      });
+      await then(await scan(h, { now, cache: false }));
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+
+  test("프로젝트 CLAUDE.md 안의 @import 를 따라가 항목·링크·그래프 길을 만든다", async () => {
+    await scanMini((s) => {
+      const byId = (id: string) => s.items.find((i) => i.id === id);
+      const root = byId("instruction:project:app:claude.md")!;
+      const std = byId("instruction:project:app:docs/standards.md")!;
+      const nested = byId("instruction:project:app:docs/nested/extra.md")!;
+      const team = byId("instruction:project:app:team.md")!;
+      expect([root, std, nested, team].every(Boolean)).toBe(true);
+      expect(std.source).toEqual({ type: "project", project: "app" });
+      expect(std.path).toBe("~/work/app/docs/standards.md");
+      expect(team.path).toBe("~/work/shared/team.md");
+      expect(root.links.out).toContain(std.id);
+      expect(std.links.in).toContain(root.id);
+      expect(std.links.out).toContain(nested.id);
+      expect(root.links.out).toContain(team.id);
+      // 프로젝트 지시문은 컨텍스트 추정에 넣지 않는다 (전역 CLAUDE.md 처럼 alwaysLoaded 를 붙이지 않는다)
+      for (const i of [root, std, nested, team]) expect(i.alwaysLoaded).toBeNull();
+      // 없는 파일은 항목이 없고, AGENTS.md 안의 @경로는 따라가지 않는다
+      expect(s.items.some((i) => i.name === "missing.md" || i.name === "agents-doc.md")).toBe(false);
+      // 연결 그래프: import 로 닿는 파일은 출발점이 아니라 길을 따라 깊이가 붙는다
+      const depth = new Map(s.graph.nodes.map((n) => [n.id, n.depth] as const));
+      expect(depth.get(root.id)).toBe(0);
+      expect(depth.get(std.id)).toBe(1);
+      expect(depth.get(nested.id)).toBe(2);
+      expect(depth.get(team.id)).toBe(1);
+      expect(s.graph.entries).toContain(root.id);
+      expect(s.graph.entries).not.toContain(std.id);
+    });
+  });
+
+  test("가져온 프로젝트 문서도 비밀값·겹치는 규칙 진단에 들어간다", async () => {
+    await scanMini((s) => {
+      const stdId = "instruction:project:app:docs/standards.md";
+      const sec = s.findings.filter((f) => f.rule === "secret-in-file" && f.items.includes(stdId));
+      expect(sec).toHaveLength(1);
+      expect(sec[0].evidence).toBe("2번째 줄");
+      expect(sec[0].fixKind).toBe("manual");
+      expect(JSON.stringify(s)).not.toContain("ghp_FAKEPROJECTDOCSECRET1234");
+      const dup = s.findings.find((f) => f.rule === "duplicate-rule" && f.items.includes("instruction:project:app:claude.md"))!;
+      expect(dup.items.slice().sort()).toEqual(["instruction:project:app:claude.md", "instruction:user::claude.md"]);
+      expect(dup.fixKind).toBe("manual"); // .claude 밖 프로젝트 파일이 끼어 앱이 고치지 않는다
+    });
+  });
+});
+
 describe("사용량", () => {
   test("스킬: AI가 고른 것과 직접 부른 것을 나눠 센다", () => {
     const g = find("skill:user::good-skill");
